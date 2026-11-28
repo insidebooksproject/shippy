@@ -144,6 +144,25 @@ def test_scrub_secrets_keeps_a_json_line_valid():
         "session_count": 3,
         "author": "jane",
     }
+    # A credential's value goes whole, whatever its type.
+    data = {
+        "cookie": ["sid=a1", "csrf=a2"],
+        "session": {"id": "a3", "user": "a4"},
+        "token": None,
+        "auth": True,
+        "signature": 1.5,
+        "headers": {"Set-Cookie": ["a5"], "accept": "json"},
+    }
+    line = scrub_secrets(json.dumps({"data": data}))
+    assert json.loads(line)["data"] == {
+        "cookie": REDACTED,
+        "session": REDACTED,
+        "token": REDACTED,
+        "auth": REDACTED,
+        "signature": REDACTED,
+        "headers": {"Set-Cookie": REDACTED, "accept": "json"},
+    }
+    assert not any(f"a{n}" in line for n in range(1, 6))
     # A credential's name ending a JSON string doesn't take the next field.
     line = '{"msg": "password:", "level": "ERROR"}'
     assert scrub_secrets(line) == line

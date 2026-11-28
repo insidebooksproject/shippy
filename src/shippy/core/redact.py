@@ -71,20 +71,19 @@ def _scrub_text(text: str) -> str:
 
 
 def _scrub_value(value: typing.Any) -> typing.Any:
-    """A decoded JSON value with its credentials redacted."""
+    """A decoded JSON value with its credentials redacted.
+
+    Whatever is under a credential's name (a string, number, list or object)
+    is replaced whole.
+    """
     if isinstance(value, str):
         return _scrub_text(value)
     if isinstance(value, list):
         return [_scrub_value(item) for item in value]
     if isinstance(value, dict):
         return {
-            key: (
-                REDACTED
-                if _CREDENTIAL_KEY.match(str(key))
-                and isinstance(value[key], (str, int, float))
-                else _scrub_value(value[key])
-            )
-            for key in value
+            key: (REDACTED if _CREDENTIAL_KEY.match(str(key)) else _scrub_value(item))
+            for key, item in value.items()
         }
     return value
 
