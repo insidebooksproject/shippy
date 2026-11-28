@@ -11,7 +11,7 @@ import pytest
 
 from shippy.core import log
 
-from ..log_files import read_jsonl
+from ..log_files import fail_to_open, read_jsonl
 from ..maps_errors import MAPS_KEY, leaks, transport_error
 
 # The real function, before the fixture below replaces it, without its cache.
@@ -229,3 +229,75 @@ def test_start_logging_twice_scrubs_once(app_log_dir):
 
     errors = read_jsonl(app_log_dir / "errors-shippy.jsonl")
     assert [e["msg"] for e in errors] == ["key=[redacted]"]
+
+
+def _unavailable(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "could not open the" in r.getMessage()
+    ]
+
+
+def test_a_locked_error_log_leaves_the_printer_logs_and_hooks(app_log_dir, monkeypatch):
+    """errors-<app>.jsonl held by another program must not stop the app."""
+    failed = fail_to_open(monkeypatch, "errors-shippy.jsonl")
+    sys.excepthook = mock.Mock()
+
+    assert log.start_logging(log.CLI_APP) == app_log_dir
+
+    assert [pathlib.Path(path).name for path in failed] == ["errors-shippy.jsonl"]
+    sys.excepthook(*_raise(RuntimeError("boom")))
+    printer = read_jsonl(app_log_dir / "printer-shippy.jsonl")
+    warnings = [r["msg"] for r in printer if r["level"] == "WARNING"]
+    assert len(warnings) == 1
+    assert warnings[0].startswith(
+        f"could not open the errors-shippy.jsonl in {app_log_dir}; going on"
+    )
+    assert "PermissionError" in warnings[0]
+    assert [r["msg"] for r in printer if r["level"] == "CRITICAL"] == [
+        "uncaught exception"
+    ]
+    assert any(r["msg"] == "shippy starting" for r in printer)
+
+
+def test_locked_printer_logs_leave_the_error_log_and_hooks(app_log_dir, monkeypatch):
+    fail_to_open(monkeypatch, "printer-shippy.log", "printer-shippy.jsonl")
+    sys.excepthook = mock.Mock()
+
+    log.start_logging(log.CLI_APP)
+    sys.excepthook(*_raise(RuntimeError("boom")))
+
+    errors = read_jsonl(app_log_dir / "errors-shippy.jsonl")
+    assert [(e["level"], e["msg"].split(";")[0]) for e in errors] == [
+        ("WARNING", f"could not open the printer logs for shippy in {app_log_dir}"),
+        ("CRITICAL", "uncaught exception"),
+    ]
+
+
+@pytest.mark.parametrize("cause", ["locked", "no folder"])
+def test_no_log_file_at_all_still_installs_the_hooks_and_warns_once(
+    app_log_dir, monkeypatch, caplog, cause
+):
+    """With nothing open the warning goes to stderr (Python's last resort)."""
+    if cause == "locked":
+        fail_to_open(monkeypatch)
+    else:  # The log folder can't be created: a file is in its way.
+        app_log_dir.parent.mkdir(parents=True, exist_ok=True)
+        app_log_dir.write_text("")
+    shown = mock.Mock()
+    sys.excepthook = shown
+
+    with caplog.at_level(logging.WARNING):
+        assert log.start_logging(log.GUI_APP) == app_log_dir
+        log.configure_logging(log.GUI_APP)  # As shippy-gui does again later.
+        sys.excepthook(*_raise(RuntimeError("boom")))
+
+    shown.assert_called_once()
+    assert [m.split(" in ")[0] for m in _unavailable(caplog)] == [
+        "could not open the printer logs for shippy-gui",
+        "could not open the errors-shippy-gui.jsonl",
+    ]
+    assert [r.getMessage() for r in caplog.records if r.levelname == "CRITICAL"] == [
+        "uncaught exception"
+    ]

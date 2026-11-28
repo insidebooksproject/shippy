@@ -390,7 +390,9 @@ config.ini lines and Google Maps request URLs (which hold the key and the
 typed address) are kept out of every file in the folder: a failed Google Maps
 request is logged by its type and status only. Uncaught
 exceptions, including ones in shippy-gui's Qt slots and worker threads, are
-logged too (Ctrl+C isn't). At startup each app logs `shippy starting` or
+logged too (Ctrl+C isn't). A log file that can't be opened (the folder is
+read-only, or another program has it locked) never stops either app: it
+carries on without that file and logs a warning to the others. At startup each app logs `shippy starting` or
 `shippy-gui starting` to its printer log with its version: the package
 version plus the git commit uv installed it from (e.g. `0.1.0+gb8ac3af`).
 

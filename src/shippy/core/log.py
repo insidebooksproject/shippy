@@ -39,6 +39,8 @@ UNKNOWN_VERSION = "unknown"
 
 _hooks_lock = threading.Lock()
 _hooks_installed = False  # pylint: disable=invalid-name
+# The log files a warning has already said could not be opened.
+_unavailable_warned: set[str] = set()
 
 
 def get_logger(name: str) -> logging.Logger:
@@ -88,10 +90,49 @@ def configure_logging(app: str) -> Path:
     to the volunteer's prompts. Each JSON record carries :func:`app_version`.
     Safe to call more than once.
 
+    Best effort: if the files can't be opened (the folder is read-only, or
+    Windows has the file locked), the app goes on without them and one
+    warning says so (:func:`_warn_log_unavailable`).
+
     Returns:
-        The directory ibp-printing writes its printer logs to.
+        The directory ibp-printing writes its printer logs to (or would).
     """
-    return ibp_printing.configure_logging(app=app, version=app_version(), console=False)
+    log_dir, error = _configure_printer_logs(app)
+    if error is not None:
+        _warn_log_unavailable(f"printer logs for {app}", log_dir, error)
+    return log_dir
+
+
+def _configure_printer_logs(app: str) -> tuple[Path, Optional[Exception]]:
+    """:func:`configure_logging`'s work, and the error that stopped it, if any."""
+    try:
+        return (
+            ibp_printing.configure_logging(
+                app=app, version=app_version(), console=False
+            ),
+            None,
+        )
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        return printing_log.default_log_dir(), error
+
+
+def _warn_log_unavailable(what: str, log_dir: Path, error: Exception) -> None:
+    """Say once, as a WARNING, that ``what`` could not be opened in ``log_dir``.
+
+    It goes to whichever log handlers did open; with none, Python's
+    last-resort handler writes it to stderr (nowhere under pythonw).
+    """
+    with _hooks_lock:
+        if what in _unavailable_warned:
+            return
+        _unavailable_warned.add(what)
+    get_logger("shippy.startup").warning(
+        "could not open the %s in %s; going on regardless: %s: %s",
+        what,
+        log_dir,
+        type(error).__name__,
+        error,
+    )
 
 
 def start_logging(app: str) -> Path:
@@ -106,14 +147,29 @@ def start_logging(app: str) -> Path:
     (shippy-gui's own log, set up later from config.ini, gets its own
     ``Shippy GUI started`` line instead). Safe to call more than once.
 
+    Best effort, so a log file never stops shipping: a file that can't be
+    opened (read-only folder, a Windows sharing violation) is left out with
+    one warning to the handlers that did open, and the hooks are installed
+    regardless.
+
     Returns:
         The log directory (printer logs and error log).
     """
     version = app_version()
-    log_dir = configure_logging(app)
-    ibp_printing.configure_error_log(app, version=version, log_dir=log_dir)
+    log_dir, printer_error = _configure_printer_logs(app)
+    error_log_error: Optional[Exception] = None
+    try:
+        ibp_printing.configure_error_log(app, version=version, log_dir=log_dir)
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        error_log_error = error
     scrub_log_dir(log_dir)
     install_exception_hooks()
+    if printer_error is not None:
+        _warn_log_unavailable(f"printer logs for {app}", log_dir, printer_error)
+    if error_log_error is not None:
+        _warn_log_unavailable(
+            printing_log.error_log_file_name(app), log_dir, error_log_error
+        )
     printing_log.log_event(
         get_logger("shippy.startup"),
         logging.INFO,

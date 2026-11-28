@@ -8,9 +8,11 @@ import easypost  # type: ignore
 import pytest
 
 from shippy.cli import app as cli
+from shippy.core import log
 from shippy.core.ibp_server import ServerError
 
 from ..conftest import BASE_URL, request_address
+from ..log_files import fail_to_open
 
 LOGGER = "ibp_printing.shippy"
 
@@ -72,6 +74,34 @@ def test_config_line_with_a_key_never_reaches_the_log(tmp_path, caplog):
     assert record.exc_info is None
     assert record.getMessage().endswith("ParsingError at line 2")
     assert "SECRET" not in record.getMessage() + str(record.data)
+
+
+@pytest.mark.parametrize("cause", ["locked", "no folder"])
+def test_last_resort_still_tells_the_volunteer_without_log_files(
+    tmp_path, app_log_dir, monkeypatch, cause
+):
+    """No log file can be opened: the message and the pause still come."""
+    if cause == "locked":
+        fail_to_open(monkeypatch)
+    else:  # The log folder can't be created: a file is in its way.
+        app_log_dir.parent.mkdir(parents=True, exist_ok=True)
+        app_log_dir.write_text("")
+    monkeypatch.setattr(cli, "start_logging", log.start_logging)  # The real one.
+    sys.excepthook = mock.Mock()
+    argv = ["shippy", "--config", str(tmp_path / "missing.ini"), "bulk"]
+    with (
+        mock.patch.object(sys, "argv", argv),
+        mock.patch.object(cli.questionary, "print") as printed,
+        mock.patch("builtins.input", return_value="") as paused,
+        pytest.raises(SystemExit) as exited,
+    ):
+        cli.main()
+
+    assert exited.value.code == 1
+    assert "didn't expect" in printed.call_args.args[0]
+    assert str(app_log_dir) in printed.call_args.args[0]
+    paused.assert_called_once()
+    assert log._hooks_installed  # pylint: disable=protected-access
 
 
 def test_other_unexpected_errors_keep_their_traceback(tmp_path, caplog):
