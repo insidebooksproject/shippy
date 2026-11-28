@@ -69,6 +69,14 @@ def test_scrub_secrets_keeps_json_valid_and_ordinary_text():
         ),
         ('client_secret: "hunter2 horse"', 'client_secret: "[redacted]"'),
         ('password: "hunter2 never closed', 'password: "[redacted]"'),
+        ("Cookie: sid=hunter2", "Cookie: [redacted]"),
+        ("Set-Cookie: hunter2; Path=/", "Set-Cookie: [redacted]; Path=/"),
+        ("session=hunter2", "session=[redacted]"),
+        ("session_id: hunter2", "session_id: [redacted]"),
+        ("sessionid=hunter2", "sessionid=[redacted]"),
+        ("auth: hunter2", "auth: [redacted]"),
+        ("signature=hunter2", "signature=[redacted]"),
+        ("credential: hunter2", "credential: [redacted]"),
         ("Authorization: Bearer hunter2hunter2", "Authorization: [redacted]"),
         ("Authorization: Basic aHVudGVyMjpodW50ZXIy", "Authorization: [redacted]"),
         (
@@ -93,7 +101,8 @@ def test_scrub_secrets_keeps_inmate_details_and_diagnostics():
     text = (
         "IBP server answered 404 for TEX-00012345-0: Jane Doe #00012345, "
         "Rt 2 Box 4400, Gatesville TX 76597 | printer_key=2 monkey=1 "
-        "http://ibp.test:8000/api/x tokenizer ok, the password was wrong"
+        "http://ibp.test:8000/api/x tokenizer ok, the password was wrong "
+        "session_count=3 sessions=2 author=jane cookies_seen=1 a shipping session"
     )
 
     assert scrub_secrets(text) == text
@@ -116,6 +125,24 @@ def test_scrub_secrets_keeps_a_json_line_valid():
         "level": "ERROR",
         "exc": "Traceback ...\nValueError: Authorization: [redacted]",
         "data": {"password": REDACTED, "api_key": REDACTED, "code": "TEX-00012345-0"},
+    }
+    # Short opaque values under a session or cookie name go whole; counts stay.
+    data = {
+        "session": "a1",
+        "session_id": "a2",
+        "sessionId": "a3",
+        "cookie": "a4",
+        "set-cookie": "a5",
+        "auth": "a6",
+        "signature": "a7",
+        "credential": "a8",
+        "session_count": 3,
+        "author": "jane",
+    }
+    assert json.loads(scrub_secrets(json.dumps({"data": data})))["data"] == {
+        **{key: REDACTED for key in list(data)[:8]},
+        "session_count": 3,
+        "author": "jane",
     }
     # A credential's name ending a JSON string doesn't take the next field.
     line = '{"msg": "password:", "level": "ERROR"}'

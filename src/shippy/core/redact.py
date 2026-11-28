@@ -34,10 +34,13 @@ _AUTH_SCHEME = re.compile(r"\b([Bb]earer|[Bb]asic|[Dd]igest)\s+[A-Za-z0-9._~+/-]
 # A JSON Web Token: three base64url parts, the first a JSON object.
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
 # The names a credential goes by: password, passwd, secret, token, api_key,
-# authorization, also with a prefix (``client_secret``, ``x-api-key``).
+# authorization, cookie, session (id), auth, signature, also with a prefix
+# (``client_secret``, ``x-api-key``, ``set-cookie``, ``user_session``). Only
+# a name that is or ends in one of them: ``session_count`` isn't one.
 _CREDENTIAL_NAME = (
     r"(?:[\w-]*[_-])?(?:password|passwd|passphrase|pwd|secrets?|tokens?"
-    r"|api[_-]?key|apikey|credentials?)|(?:proxy-)?authorization"
+    r"|api[_-]?key|apikey|credentials?|cookies?|session(?:[_-]?id)?|sessid"
+    r"|auth|signature)|(?:proxy-)?authorization"
 )
 _CREDENTIAL_KEY = re.compile(rf"(?i)^(?:{_CREDENTIAL_NAME})$")
 # ``name: value`` or ``name=value``, the name maybe quoted (a dict or JSON in
