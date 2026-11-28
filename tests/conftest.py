@@ -119,6 +119,7 @@ def fixture_app_log_dir(
     log_dir = tmp_path / "logs"
     monkeypatch.setattr(printing_log, "default_log_dir", lambda: log_dir)
     monkeypatch.setattr(log, "_hooks_installed", False)
+    monkeypatch.setattr(log, "_unavailable_warned", set())
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)
     loggers = [logging.getLogger(), logging.getLogger(printing_log.LOGGER_NAME)]

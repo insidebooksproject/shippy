@@ -19,7 +19,7 @@ from shippy.gui.shipping_coordinators import (
 from shippy.gui.widgets.address_form import AddressForm
 from shippy.gui.widgets.autocomplete import GoogleMapsLookupWorker
 
-from ..log_files import read_jsonl
+from ..log_files import fail_to_open, read_jsonl
 from ..maps_errors import MAPS_KEY, TYPED, leaks, transport_error
 
 
@@ -115,6 +115,41 @@ def test_main_starts_logging_before_qt_and_the_config(monkeypatch):
         gui_main.main()
 
     assert calls == ["shippy-gui", "qt", "config"]
+
+
+def test_main_opens_its_window_without_log_files(
+    tmp_path, app_log_dir, monkeypatch, caplog
+):
+    """A locked or read-only log folder must not keep shippy-gui closed."""
+    fail_to_open(monkeypatch)
+    monkeypatch.setattr(logging.getLogger(), "level", logging.getLogger().level)
+    sys.excepthook = mock.Mock()
+    qt_app = mock.Mock()
+    qt_app.exec.return_value = 0
+    monkeypatch.setattr(gui_main, "QApplication", lambda _argv: qt_app)
+    monkeypatch.setattr(gui_main, "_load_required_config", lambda _path: mock.Mock())
+    monkeypatch.setattr(
+        gui_main,
+        "resolve_log_path",
+        lambda _path, _config: str(tmp_path / "shippy.log"),
+    )
+    monkeypatch.setattr(gui_main, "apply_font_size", lambda *_args: None)
+    window = mock.Mock()
+    monkeypatch.setattr(gui_main, "MainWindow", lambda **_kwargs: window)
+
+    with caplog.at_level(logging.WARNING), pytest.raises(SystemExit) as exited:
+        gui_main.main()
+
+    assert exited.value.code == 0
+    window.show.assert_called_once()
+    assert log._hooks_installed  # pylint: disable=protected-access
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert [w.split(f" {tmp_path}")[0] for w in warnings] == [
+        "could not open the printer logs for shippy-gui in",
+        "could not open the errors-shippy-gui.jsonl in",
+        "could not open shippy-gui's log",
+    ]
+    assert not app_log_dir.joinpath("errors-shippy-gui.jsonl").exists()
 
 
 def test_invalid_config_is_logged_as_error_without_its_values(
