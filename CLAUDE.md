@@ -204,7 +204,10 @@ or startup code. If you cannot run a meaningful check, say so.
   `core/addresses.log_maps_error`/`describe_maps_error` (ApiError at ERROR,
   timeouts and network errors at WARNING). `start_logging` also runs every
   file in the uploaded log directory through `redact.scrub_secrets` (the
-  backstop for `key=...` and Google Maps queries). Tests:
+  backstop for `key=...`, Google Maps queries, `password:`/`secret=`/
+  `token:`/`api_key:` values, `Authorization:`/`Bearer`/`Basic`
+  credentials, a URL's `user:password@` and JWTs; a JSONL line is scrubbed
+  value by value so it stays valid JSON; inmate details are left alone). Tests:
   `tests/cli/conftest.py` stubs `start_logging`; the `app_log_dir` fixture
   runs it for real in a temp folder; `tests/maps_errors.py` builds a
   TransportError that leaks the way the real one does.

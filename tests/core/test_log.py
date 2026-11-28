@@ -221,6 +221,27 @@ def test_keys_in_a_message_or_traceback_never_reach_the_uploaded_logs(app_log_di
     assert [r["msg"] for r in printer if r["level"] == "ERROR"] == ["lookup failed"]
 
 
+def test_credentials_never_reach_the_uploaded_logs(app_log_dir):
+    """Every file in the folder: the error log, both printer logs."""
+    sys.excepthook = mock.Mock()
+    log.start_logging(log.CLI_APP)
+
+    log.get_logger("shippy.x").error(
+        'login for Jane Doe failed: password: "hunter2 horse" %s',
+        "Authorization: Bearer hunter2hunter2",
+        extra={"data": {"secret": "hunter2", "code": "TEX-00012345-0"}},
+    )
+
+    for name in ("errors-shippy.jsonl", "printer-shippy.jsonl", "printer-shippy.log"):
+        text = (app_log_dir / name).read_text("utf-8")
+        assert "hunter2" not in text, name
+        assert "Jane Doe" in text and "TEX-00012345-0" in text, name
+    errors = read_jsonl(app_log_dir / "errors-shippy.jsonl")  # Still valid JSON.
+    assert errors[0]["msg"] == (
+        'login for Jane Doe failed: password: "[redacted]" Authorization: [redacted]'
+    )
+
+
 def test_start_logging_twice_scrubs_once(app_log_dir):
     log.start_logging(log.CLI_APP)
     log.start_logging(log.CLI_APP)

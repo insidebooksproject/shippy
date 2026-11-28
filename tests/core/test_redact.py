@@ -1,6 +1,7 @@
 """Tests for keeping keys and config text out of the uploaded logs."""
 
 import configparser
+import json
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -49,6 +50,76 @@ def test_scrub_secrets_keeps_json_valid_and_ordinary_text():
     )
     plain = "monkey=1 printer_key=2 http://ibp.test/api/requests/TEX-00012345-0"
     assert scrub_secrets(plain) == plain
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("password: hunter2 next", "password: [redacted] next"),
+        ("passwd=hunter2;", "passwd=[redacted];"),
+        ("secret=hunter2", "secret=[redacted]"),
+        ("token: hunter2", "token: [redacted]"),
+        ("api_key: hunter2", "api_key: [redacted]"),
+        ("x-api-key: hunter2", "x-api-key: [redacted]"),
+        ("db_password = hunter2", "db_password = [redacted]"),
+        ('password: "hunter2 horse battery" next', 'password: "[redacted]" next'),
+        (
+            "{'password': 'hunter2 horse', 'user': 'jane'}",
+            "{'password': '[redacted]', 'user': 'jane'}",
+        ),
+        ('client_secret: "hunter2 horse"', 'client_secret: "[redacted]"'),
+        ('password: "hunter2 never closed', 'password: "[redacted]"'),
+        ("Authorization: Bearer hunter2hunter2", "Authorization: [redacted]"),
+        ("Authorization: Basic aHVudGVyMjpodW50ZXIy", "Authorization: [redacted]"),
+        (
+            "{'Authorization': 'Bearer hunter2hunter2'}",
+            "{'Authorization': '[redacted]'}",
+        ),
+        ("sent Bearer hunter2hunter2 to", "sent Bearer [redacted] to"),
+        ("sent Basic aHVudGVyMjpodW50ZXIy=", "sent Basic [redacted]"),
+        ("https://jane:hunter2@db.example/x", "https://jane:[redacted]@db.example/x"),
+        (
+            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJodW50ZXIyIn0.c2lnbmF0dXJlaHVudGVy",
+            "jwt [redacted]",
+        ),
+    ],
+)
+def test_scrub_secrets_removes_credentials(text, expected):
+    assert scrub_secrets(text) == expected
+    assert scrub_secrets(expected) == expected  # Twice is the same as once.
+
+
+def test_scrub_secrets_keeps_inmate_details_and_diagnostics():
+    text = (
+        "IBP server answered 404 for TEX-00012345-0: Jane Doe #00012345, "
+        "Rt 2 Box 4400, Gatesville TX 76597 | printer_key=2 monkey=1 "
+        "http://ibp.test:8000/api/x tokenizer ok, the password was wrong"
+    )
+
+    assert scrub_secrets(text) == text
+
+
+def test_scrub_secrets_keeps_a_json_line_valid():
+    """A .jsonl record: values scrubbed in place, a credential's field whole."""
+    record = {
+        "msg": 'login failed: password: "hunter2 horse", user Jane Doe',
+        "level": "ERROR",
+        "exc": "Traceback ...\nValueError: Authorization: Bearer hunter2hunter2",
+        "data": {"password": "hunter2", "api_key": 12345, "code": "TEX-00012345-0"},
+    }
+
+    scrubbed = scrub_secrets(json.dumps(record, ensure_ascii=False))
+
+    assert "hunter2" not in scrubbed and "12345," not in scrubbed
+    assert json.loads(scrubbed) == {
+        "msg": 'login failed: password: "[redacted]", user Jane Doe',
+        "level": "ERROR",
+        "exc": "Traceback ...\nValueError: Authorization: [redacted]",
+        "data": {"password": REDACTED, "api_key": REDACTED, "code": "TEX-00012345-0"},
+    }
+    # A credential's name ending a JSON string doesn't take the next field.
+    line = '{"msg": "password:", "level": "ERROR"}'
+    assert scrub_secrets(line) == line
 
 
 def _parse(text: str) -> configparser.Error:

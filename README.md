@@ -388,7 +388,9 @@ search that found nothing, a refused setting) are not, and requests are
 named by their code, never by the inmate's name or address. API keys,
 config.ini lines and Google Maps request URLs (which hold the key and the
 typed address) are kept out of every file in the folder: a failed Google Maps
-request is logged by its type and status only. Uncaught
+request is logged by its type and status only. So are other credentials
+(passwords, secrets, tokens, `Authorization` and `Bearer` values, a
+password in a URL). Uncaught
 exceptions, including ones in shippy-gui's Qt slots and worker threads, are
 logged too (Ctrl+C isn't). A log file that can't be opened (the folder is
 read-only, or another program has it locked) never stops either app: it
