@@ -144,9 +144,9 @@ def test_main_opens_its_window_without_log_files(
     window.show.assert_called_once()
     assert log._hooks_installed  # pylint: disable=protected-access
     warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert [w.split(" in ")[0].split(" /")[0] for w in warnings] == [
-        "could not open the printer logs for shippy-gui",
-        "could not open the errors-shippy-gui.jsonl",
+    assert [w.split(f" {tmp_path}")[0] for w in warnings] == [
+        "could not open the printer logs for shippy-gui in",
+        "could not open the errors-shippy-gui.jsonl in",
         "could not open shippy-gui's log",
     ]
     assert not app_log_dir.joinpath("errors-shippy-gui.jsonl").exists()
