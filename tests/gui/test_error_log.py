@@ -206,17 +206,17 @@ def _lookup(parser):
 
 
 @pytest.mark.parametrize(
-    ("error", "described"),
+    ("error", "described", "frames"),
     [
-        (googlemaps.exceptions.ApiError("REQUEST_DENIED"), "REQUEST_DENIED"),
-        (googlemaps.exceptions.Timeout(), "Timeout"),
-        (transport_error(), "TransportError (ConnectionError)"),
-        (KeyError("street_number"), "unexpectedly: KeyError"),
+        (googlemaps.exceptions.ApiError("REQUEST_DENIED"), "REQUEST_DENIED", False),
+        (googlemaps.exceptions.Timeout(), "Timeout", False),
+        (transport_error(), "TransportError (ConnectionError)", False),
+        (KeyError("street_number"), "unexpectedly: KeyError", True),
     ],
 )
 def test_failed_address_search_is_logged_as_error(
-    qapp, caplog, error, described
-):  # pylint: disable=unused-argument
+    qapp, caplog, error, described, frames
+):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
     coordinator, status_label = _lookup(mock.Mock(side_effect=error))
 
     with (
@@ -230,11 +230,13 @@ def test_failed_address_search_is_logged_as_error(
     assert [r.levelname for r in caplog.records] == ["ERROR"]
     record = caplog.records[0]
     # A Google Maps error's text holds the request URL, any other's can
-    # repeat the address: never in the log.
-    assert record.exc_info is None
+    # repeat the address: never in the log. Any other's frames are.
+    text = logging.Formatter().format(record)
+    assert ("Traceback (most recent call last)" in text) == frames
     assert described in record.getMessage()
-    assert not leaks(record.getMessage())
-    assert "123 Main" not in record.getMessage()
+    assert not leaks(text)
+    assert "123 Main" not in text
+    assert "street_number" not in text
 
 
 def test_unexpected_address_search_error_logs_its_frames_not_its_text(
@@ -256,9 +258,13 @@ def test_unexpected_address_search_error_logs_its_frames_not_its_text(
     assert len(records) == 1
     record = records[0]
     assert record["msg"] == "Address search failed unexpectedly: ValueError"
-    assert "exc" not in record
-    assert any("load_address" in frame for frame in record["data"]["stack"])
-    assert any("in parse" in frame for frame in record["data"]["stack"])
+    # In ``exc``, where the error digest reads a stack: the traceback, ending
+    # in the bare type.
+    lines = record["exc"].splitlines()
+    assert lines[0] == "Traceback (most recent call last):"
+    assert any("in load_address" in line for line in lines)
+    assert any("in parse" in line for line in lines)
+    assert lines[-1] == "ValueError"
 
 
 def test_address_search_that_finds_nothing_is_not_an_error(

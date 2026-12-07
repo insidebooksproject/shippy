@@ -3,7 +3,6 @@
 # pylint: disable=too-few-public-methods
 
 import logging
-import traceback
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QTimer, Qt  # type: ignore[import-untyped] # pylint: disable=no-name-in-module
@@ -22,6 +21,7 @@ from shippy.core.addresses import (
     AutocompletePrediction,
     describe_maps_error,
 )
+from shippy.core.log import exc_info_without_text
 from shippy.gui.core.constants import SHIPMENT_SHUTDOWN_WAIT_MS, STATUS_COLORS
 from shippy.gui.core.models import Config
 from shippy.gui.core.rates import RateSummary
@@ -159,12 +159,12 @@ class AddressLookupCoordinator:
                 f"Google Maps API error:\n\n{error}",
             )
         except Exception as error:  # pylint: disable=broad-exception-caught
-            # Not exc_info: the error's text can repeat the address searched.
-            # Its type and frames still say where it failed.
+            # Its text can repeat the address searched: its type and frames
+            # still say where it failed.
             logger.error(
                 "Address search failed unexpectedly: %s",
                 type(error).__name__,
-                extra={"data": {"stack": traceback.format_tb(error.__traceback__)}},
+                exc_info=exc_info_without_text(error),
             )
             self._status_presenter.set_status("Address search failed", "error")
             QMessageBox.critical(

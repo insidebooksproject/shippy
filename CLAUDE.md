@@ -195,8 +195,9 @@ or startup code. If you cannot run a meaningful check, say so.
   open, and the hooks are still installed, so a log never stops shipping.
   Rules: every error dialog or red CLI message
   has an ERROR log line (with `exc_info` when there is an exception, unless
-  its text can repeat an address or config: then log its type in the
-  message and `traceback.format_tb` in `data.stack`); handled
+  its text can repeat an address or config: then
+  `exc_info=shippy.core.log.exc_info_without_text(error)`, its type and
+  frames in `exc`, where the digest reads a stack, not `data`); handled
   normal cases (a 4xx for an unknown code, a search that found nothing, form
   validation) log at INFO; name requests and labels by code, tracking or
   EasyPost ID, never the inmate's name or address, and never log config

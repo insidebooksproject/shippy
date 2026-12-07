@@ -322,3 +322,32 @@ def test_no_log_file_at_all_still_installs_the_hooks_and_warns_once(
     assert [r.getMessage() for r in caplog.records if r.levelname == "CRITICAL"] == [
         "uncaught exception"
     ]
+
+
+class _Lookup(Exception):
+    """An exception from a module other than builtins."""
+
+
+def _fail_on(address: str) -> None:
+    try:
+        {}[address]  # pylint: disable=pointless-statement
+    except KeyError as error:
+        raise _Lookup(f"no facility at {address}") from error
+
+
+def test_exc_info_without_text_keeps_the_type_and_frames_only():
+    """Neither the error's text nor the one it was raised from is logged."""
+    address = "123 Main St"  # Not in the call: the traceback quotes source lines.
+    try:
+        _fail_on(address)
+    except _Lookup as error:
+        exc_info = log.exc_info_without_text(error)
+
+    text = logging.Formatter().formatException(exc_info)
+
+    lines = text.splitlines()
+    assert lines[0] == "Traceback (most recent call last):"
+    assert any("in _fail_on" in line for line in lines)
+    assert lines[-1] == f"{__name__}._Lookup"
+    assert "123 Main" not in text
+    assert "KeyError" not in text  # The cause, and its text, are left out.
