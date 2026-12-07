@@ -338,10 +338,9 @@ def _fail_on(address: str) -> None:
 def test_exc_info_without_text_keeps_the_type_and_frames_only():
     """Neither the error's text nor the one it was raised from is logged."""
     address = "123 Main St"  # Not in the call: the traceback quotes source lines.
-    try:
+    with pytest.raises(_Lookup) as raised:
         _fail_on(address)
-    except _Lookup as error:
-        exc_info = log.exc_info_without_text(error)
+    exc_info = log.exc_info_without_text(raised.value)
 
     text = logging.Formatter().formatException(exc_info)
 
