@@ -20,6 +20,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from types import TracebackType
 from typing import Optional
 
 import ibp_printing
@@ -81,6 +82,27 @@ def _vcs_commit(distribution: importlib.metadata.Distribution) -> Optional[str]:
     except (OSError, ValueError, AttributeError):
         return None
     return commit if isinstance(commit, str) and commit else None
+
+
+def exc_info_without_text(
+    error: BaseException,
+) -> tuple[type[BaseException], BaseException, Optional[TracebackType]]:
+    """``exc_info`` for ``error`` that logs its type and frames, not its text.
+
+    For an exception whose text can repeat an address or config.ini's values:
+    the log record's ``exc`` gets the usual traceback, which the error digest
+    groups by type and innermost frame, but ending in the bare type name
+    (``TypeError``) and without the exceptions it was raised from or during.
+    It does so by logging a stand-in exception with the same module and name
+    and no arguments, over ``error``'s own traceback.
+    """
+    kind = type(error)
+    stand_in = type(
+        kind.__name__,
+        (Exception,),
+        {"__module__": kind.__module__, "__qualname__": kind.__qualname__},
+    )
+    return stand_in, stand_in(), error.__traceback__
 
 
 def configure_logging(app: str) -> Path:

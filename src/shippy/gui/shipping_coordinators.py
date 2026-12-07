@@ -21,6 +21,7 @@ from shippy.core.addresses import (
     AutocompletePrediction,
     describe_maps_error,
 )
+from shippy.core.log import exc_info_without_text
 from shippy.gui.core.constants import SHIPMENT_SHUTDOWN_WAIT_MS, STATUS_COLORS
 from shippy.gui.core.models import Config
 from shippy.gui.core.rates import RateSummary
@@ -158,7 +159,13 @@ class AddressLookupCoordinator:
                 f"Google Maps API error:\n\n{error}",
             )
         except Exception as error:  # pylint: disable=broad-exception-caught
-            logger.error("Address search failed unexpectedly", exc_info=True)
+            # Its text can repeat the address searched: its type and frames
+            # still say where it failed.
+            logger.error(
+                "Address search failed unexpectedly: %s",
+                type(error).__name__,
+                exc_info=exc_info_without_text(error),
+            )
             self._status_presenter.set_status("Address search failed", "error")
             QMessageBox.critical(
                 self._parent_widget,

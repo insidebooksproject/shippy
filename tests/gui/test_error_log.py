@@ -206,17 +206,17 @@ def _lookup(parser):
 
 
 @pytest.mark.parametrize(
-    ("error", "described", "traceback"),
+    ("error", "described", "frames"),
     [
         (googlemaps.exceptions.ApiError("REQUEST_DENIED"), "REQUEST_DENIED", False),
         (googlemaps.exceptions.Timeout(), "Timeout", False),
         (transport_error(), "TransportError (ConnectionError)", False),
-        (KeyError("street_number"), "unexpectedly", True),
+        (KeyError("street_number"), "unexpectedly: KeyError", True),
     ],
 )
 def test_failed_address_search_is_logged_as_error(
-    qapp, caplog, error, described, traceback
-):  # pylint: disable=unused-argument
+    qapp, caplog, error, described, frames
+):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
     coordinator, status_label = _lookup(mock.Mock(side_effect=error))
 
     with (
@@ -229,11 +229,42 @@ def test_failed_address_search_is_logged_as_error(
     assert status_label.text() == "Address search failed"
     assert [r.levelname for r in caplog.records] == ["ERROR"]
     record = caplog.records[0]
-    # A Google Maps error's text holds the request URL: never in the log.
-    assert (record.exc_info is not None) == traceback
+    # A Google Maps error's text holds the request URL, any other's can
+    # repeat the address: never in the log. Any other's frames are.
+    text = logging.Formatter().format(record)
+    assert ("Traceback (most recent call last)" in text) == frames
     assert described in record.getMessage()
-    assert not leaks(record.getMessage())
-    assert "123 Main" not in record.getMessage()
+    assert not leaks(text)
+    assert "123 Main" not in text
+    assert "street_number" not in text
+
+
+def test_unexpected_address_search_error_logs_its_frames_not_its_text(
+    qapp, error_log
+):  # pylint: disable=unused-argument
+    """An error whose text repeats the address reaches the log as type and frames."""
+
+    def parse(query):
+        raise ValueError(f"no unit in {query!r}")
+
+    coordinator, _ = _lookup(parse)
+
+    with mock.patch("shippy.gui.shipping_coordinators.QMessageBox.critical") as box:
+        coordinator.load_address()
+
+    assert "123 Main" in box.call_args.args[2]  # The volunteer still sees it.
+    assert "123 Main" not in error_log.read_text("utf-8")
+    records = [r for r in read_jsonl(error_log) if r["level"] == "ERROR"]
+    assert len(records) == 1
+    record = records[0]
+    assert record["msg"] == "Address search failed unexpectedly: ValueError"
+    # In ``exc``, where the error digest reads a stack: the traceback, ending
+    # in the bare type.
+    lines = record["exc"].splitlines()
+    assert lines[0] == "Traceback (most recent call last):"
+    assert any("in load_address" in line for line in lines)
+    assert any("in parse" in line for line in lines)
+    assert lines[-1] == "ValueError"
 
 
 def test_address_search_that_finds_nothing_is_not_an_error(
