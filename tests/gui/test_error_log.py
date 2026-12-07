@@ -206,16 +206,16 @@ def _lookup(parser):
 
 
 @pytest.mark.parametrize(
-    ("error", "described", "traceback"),
+    ("error", "described"),
     [
-        (googlemaps.exceptions.ApiError("REQUEST_DENIED"), "REQUEST_DENIED", False),
-        (googlemaps.exceptions.Timeout(), "Timeout", False),
-        (transport_error(), "TransportError (ConnectionError)", False),
-        (KeyError("street_number"), "unexpectedly", True),
+        (googlemaps.exceptions.ApiError("REQUEST_DENIED"), "REQUEST_DENIED"),
+        (googlemaps.exceptions.Timeout(), "Timeout"),
+        (transport_error(), "TransportError (ConnectionError)"),
+        (KeyError("street_number"), "unexpectedly: KeyError"),
     ],
 )
 def test_failed_address_search_is_logged_as_error(
-    qapp, caplog, error, described, traceback
+    qapp, caplog, error, described
 ):  # pylint: disable=unused-argument
     coordinator, status_label = _lookup(mock.Mock(side_effect=error))
 
@@ -229,11 +229,36 @@ def test_failed_address_search_is_logged_as_error(
     assert status_label.text() == "Address search failed"
     assert [r.levelname for r in caplog.records] == ["ERROR"]
     record = caplog.records[0]
-    # A Google Maps error's text holds the request URL: never in the log.
-    assert (record.exc_info is not None) == traceback
+    # A Google Maps error's text holds the request URL, any other's can
+    # repeat the address: never in the log.
+    assert record.exc_info is None
     assert described in record.getMessage()
     assert not leaks(record.getMessage())
     assert "123 Main" not in record.getMessage()
+
+
+def test_unexpected_address_search_error_logs_its_frames_not_its_text(
+    qapp, error_log
+):  # pylint: disable=unused-argument
+    """An error whose text repeats the address reaches the log as type and frames."""
+
+    def parse(query):
+        raise ValueError(f"no unit in {query!r}")
+
+    coordinator, _ = _lookup(parse)
+
+    with mock.patch("shippy.gui.shipping_coordinators.QMessageBox.critical") as box:
+        coordinator.load_address()
+
+    assert "123 Main" in box.call_args.args[2]  # The volunteer still sees it.
+    assert "123 Main" not in error_log.read_text("utf-8")
+    records = [r for r in read_jsonl(error_log) if r["level"] == "ERROR"]
+    assert len(records) == 1
+    record = records[0]
+    assert record["msg"] == "Address search failed unexpectedly: ValueError"
+    assert "exc" not in record
+    assert any("load_address" in frame for frame in record["data"]["stack"])
+    assert any("in parse" in frame for frame in record["data"]["stack"])
 
 
 def test_address_search_that_finds_nothing_is_not_an_error(
