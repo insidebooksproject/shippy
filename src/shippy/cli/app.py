@@ -9,7 +9,6 @@ import os
 import pathlib
 import subprocess
 import sys
-import traceback
 import typing
 
 import easypost  # type: ignore
@@ -31,7 +30,13 @@ from PIL import Image
 
 from shippy.core import label_journal, postage, purchase
 from shippy.core.ibp_server import Server, ServerError, to_easypost_address
-from shippy.core.log import CLI_APP, DIAG_APP, configure_logging, start_logging
+from shippy.core.log import (
+    CLI_APP,
+    DIAG_APP,
+    configure_logging,
+    exc_info_without_text,
+    start_logging,
+)
 from shippy.core.label_image import (
     add_logo,
     build_tempfile,
@@ -596,7 +601,7 @@ def close_after_unexpected_error(exc: Exception) -> typing.NoReturn:
         logger.critical(
             "unexpected error; closing shippy: %s",
             describe_config_error(exc),
-            extra={"data": {"stack": traceback.format_tb(exc.__traceback__)}},
+            exc_info=exc_info_without_text(exc),
         )
     else:
         logger.critical("unexpected error; closing shippy", exc_info=exc)

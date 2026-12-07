@@ -47,10 +47,12 @@ def test_unexpected_error_is_logged_critical_and_exits_1(tmp_path, caplog):
     assert exited.value.code == 1
     assert [r.levelname for r in caplog.records] == ["CRITICAL"]
     record = caplog.records[0]
-    # A config error is described (where it failed, not its text).
-    assert record.exc_info is None
+    # A config error is described (where it failed, not its text), with its
+    # frames where the error digest reads them.
     assert "ValidationError: ibp: Field required" in record.getMessage()
-    assert any("load_config" in frame for frame in record.data["stack"])
+    text = logging.Formatter().formatException(record.exc_info)
+    assert "in load_config" in text
+    assert text.splitlines()[-1] == "pydantic_core._pydantic_core.ValidationError"
     assert "didn't expect" in printed.call_args.args[0]
 
 
@@ -71,9 +73,8 @@ def test_config_line_with_a_key_never_reaches_the_log(tmp_path, caplog):
 
     assert [r.levelname for r in caplog.records] == ["CRITICAL"]
     record = caplog.records[0]
-    assert record.exc_info is None
     assert record.getMessage().endswith("ParsingError at line 2")
-    assert "SECRET" not in record.getMessage() + str(record.data)
+    assert "SECRET" not in logging.Formatter().format(record)
 
 
 @pytest.mark.parametrize("cause", ["locked", "no folder"])
