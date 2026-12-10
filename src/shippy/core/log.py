@@ -112,9 +112,10 @@ def configure_logging(app: str) -> Path:
     to the volunteer's prompts. Each JSON record carries :func:`app_version`.
     Safe to call more than once.
 
-    Best effort: if the files can't be opened (the folder is read-only, or
-    Windows has the file locked), the app goes on without them and one
-    warning says so (:func:`_warn_log_unavailable`).
+    Best effort: if the folder can't be made or written to, the app goes on
+    without the files and one warning says so (:func:`_warn_log_unavailable`).
+    A file another program has open (Windows locks it) is opened by
+    ibp-printing with the first record it can write.
 
     Returns:
         The directory ibp-printing writes its printer logs to (or would).
@@ -157,6 +158,41 @@ def _warn_log_unavailable(what: str, log_dir: Path, error: Exception) -> None:
     )
 
 
+def _waiting_log_files(log_dir: Path) -> list[str]:
+    """The log files in ``log_dir`` that could not be opened yet.
+
+    Since ibp-printing 0.5.1 a file another program has open (on the laptops
+    the log upload, for a moment) no longer raises: its handler opens it with
+    the first record it can write, and until then has no stream.
+    """
+    directory = Path(os.path.abspath(log_dir))
+    names = []
+    for owner in (logging.getLogger(printing_log.LOGGER_NAME), logging.getLogger()):
+        for handler in owner.handlers:
+            filename = getattr(handler, "baseFilename", None)
+            if (
+                filename
+                and Path(filename).parent == directory
+                and getattr(handler, "stream", None) is None
+            ):
+                names.append(Path(filename).name)
+    return names
+
+
+def _warn_log_waiting(name: str, log_dir: Path) -> None:
+    """Say once, as a WARNING, that the log file ``name`` is not open yet."""
+    with _hooks_lock:
+        if name in _unavailable_warned:
+            return
+        _unavailable_warned.add(name)
+    get_logger("shippy.startup").warning(
+        "could not open the %s in %s yet; going on, it opens with the first "
+        "record it can",
+        name,
+        log_dir,
+    )
+
+
 def start_logging(app: str) -> Path:
     """Set up an app's logs when it starts, and log its ``starting`` line.
 
@@ -169,10 +205,11 @@ def start_logging(app: str) -> Path:
     (shippy-gui's own log, set up later from config.ini, gets its own
     ``Shippy GUI started`` line instead). Safe to call more than once.
 
-    Best effort, so a log file never stops shipping: a file that can't be
-    opened (read-only folder, a Windows sharing violation) is left out with
-    one warning to the handlers that did open, and the hooks are installed
-    regardless.
+    Best effort, so a log file never stops shipping: files that can't be
+    made (a read-only folder) are left out, a file another program has open
+    (a Windows sharing violation) is opened with the first record it can
+    take, each with one warning to the handlers that did open, and the hooks
+    are installed regardless.
 
     Returns:
         The log directory (printer logs and error log).
@@ -192,6 +229,8 @@ def start_logging(app: str) -> Path:
         _warn_log_unavailable(
             printing_log.error_log_file_name(app), log_dir, error_log_error
         )
+    for name in _waiting_log_files(log_dir):
+        _warn_log_waiting(name, log_dir)
     printing_log.log_event(
         get_logger("shippy.startup"),
         logging.INFO,
