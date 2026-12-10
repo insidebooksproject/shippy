@@ -190,9 +190,10 @@ or startup code. If you cannot run a meaningful check, say so.
   the exception hooks (chained, Ctrl+C not logged; PySide6 sends slot,
   `QThread.run` and `QRunnable.run` exceptions through `sys.excepthook`) and
   an INFO `<app> starting` line. All of it, and shippy-gui's own log, is
-  best effort: a file that can't be opened (read-only folder, a Windows
-  sharing violation) is skipped with one WARNING to the handlers that did
-  open, and the hooks are still installed, so a log never stops shipping.
+  best effort: a folder that can't be written is skipped, and a file another
+  program has open (a Windows sharing violation) is opened by ibp-printing
+  (0.5.1 on) with the first record it can write; each gets one WARNING to
+  the handlers that did open, and the hooks are still installed, so a log never stops shipping.
   Rules: every error dialog or red CLI message
   has an ERROR log line (with `exc_info` when there is an exception, unless
   its text can repeat an address or config: then

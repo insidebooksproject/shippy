@@ -267,15 +267,17 @@ def test_a_locked_error_log_leaves_the_printer_logs_and_hooks(app_log_dir, monke
 
     assert log.start_logging(log.CLI_APP) == app_log_dir
 
-    assert [pathlib.Path(path).name for path in failed] == ["errors-shippy.jsonl"]
+    assert {pathlib.Path(path).name for path in failed} == {"errors-shippy.jsonl"}
     sys.excepthook(*_raise(RuntimeError("boom")))
     printer = read_jsonl(app_log_dir / "printer-shippy.jsonl")
-    warnings = [r["msg"] for r in printer if r["level"] == "WARNING"]
-    assert len(warnings) == 1
-    assert warnings[0].startswith(
-        f"could not open the errors-shippy.jsonl in {app_log_dir}; going on"
-    )
-    assert "PermissionError" in warnings[0]
+    warnings = [r for r in printer if r["level"] == "WARNING"]
+    # ibp-printing's own note when it met the busy file, then shippy's.
+    assert [w["msg"].split(";")[0] for w in warnings] == [
+        "log file could not be opened",
+        f"could not open the errors-shippy.jsonl in {app_log_dir} yet",
+    ]
+    assert warnings[0]["data"]["file"] == "errors-shippy.jsonl"
+    assert warnings[0]["data"]["error"]["type"] == "PermissionError"
     assert [r["msg"] for r in printer if r["level"] == "CRITICAL"] == [
         "uncaught exception"
     ]
@@ -291,7 +293,8 @@ def test_locked_printer_logs_leave_the_error_log_and_hooks(app_log_dir, monkeypa
 
     errors = read_jsonl(app_log_dir / "errors-shippy.jsonl")
     assert [(e["level"], e["msg"].split(";")[0]) for e in errors] == [
-        ("WARNING", f"could not open the printer logs for shippy in {app_log_dir}"),
+        ("WARNING", f"could not open the printer-shippy.log in {app_log_dir} yet"),
+        ("WARNING", f"could not open the printer-shippy.jsonl in {app_log_dir} yet"),
         ("CRITICAL", "uncaught exception"),
     ]
 
@@ -315,10 +318,19 @@ def test_no_log_file_at_all_still_installs_the_hooks_and_warns_once(
         sys.excepthook(*_raise(RuntimeError("boom")))
 
     shown.assert_called_once()
-    assert [m.split(" in ")[0] for m in _unavailable(caplog)] == [
-        "could not open the printer logs for shippy-gui",
-        "could not open the errors-shippy-gui.jsonl",
-    ]
+    expected = {
+        # A busy file gets a handler that opens it later: one warning a file.
+        "locked": [
+            "could not open the printer-shippy-gui.log",
+            "could not open the printer-shippy-gui.jsonl",
+            "could not open the errors-shippy-gui.jsonl",
+        ],
+        "no folder": [
+            "could not open the printer logs for shippy-gui",
+            "could not open the errors-shippy-gui.jsonl",
+        ],
+    }
+    assert [m.split(" in ")[0] for m in _unavailable(caplog)] == expected[cause]
     assert [r.getMessage() for r in caplog.records if r.levelname == "CRITICAL"] == [
         "uncaught exception"
     ]
