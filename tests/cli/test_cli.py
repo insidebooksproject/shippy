@@ -1,6 +1,7 @@
 """Tests for the CLI address generators and main flow (no EasyPost calls)."""
 
 import datetime
+import logging
 import sys
 from unittest import mock
 from urllib.parse import quote
@@ -382,6 +383,23 @@ def test_verify_address_failure_shown_only_for_typed(printed, typed):
         in printed_text(printed)
     )
     assert shown is typed
+
+
+def test_verify_address_failure_log_names_the_request(printed, caplog):
+    """The warning says which request's address failed, so it can be corrected."""
+    client = mock.Mock()
+    client.address.verify.side_effect = easypost.errors.InvalidRequestError("bad")
+    with caplog.at_level(logging.WARNING):
+        cli.verify_address(
+            client,
+            mock.Mock(id="adr_1"),
+            typed=False,
+            reference="ibp1:req:TEX-01234567-0",
+        )
+    assert [record.getMessage() for record in caplog.records] == [
+        "could not verify IBP server address adr_1 for ibp1:req:TEX-01234567-0: bad"
+    ]
+    assert "Failed to verify" not in printed_text(printed)
 
 
 def test_verify_address_success_is_quiet(printed):

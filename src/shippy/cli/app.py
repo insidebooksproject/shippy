@@ -813,7 +813,10 @@ def ship_one(  # pylint: disable=too-many-arguments,too-many-locals
     try:
         to_addr = postage.build_address(easypost_client, **to_addr_dict)
         verify_address(
-            easypost_client, to_addr, typed=args.shipping_type in TYPED_ADDRESS_MODES
+            easypost_client,
+            to_addr,
+            typed=args.shipping_type in TYPED_ADDRESS_MODES,
+            reference=reference,
         )
 
         if not args.preview and not check_printer_before_purchase():
@@ -846,12 +849,20 @@ def ship_one(  # pylint: disable=too-many-arguments,too-many-locals
     )
 
 
-def verify_address(easypost_client, to_addr, *, typed: bool) -> None:
+def verify_address(
+    easypost_client,
+    to_addr,
+    *,
+    typed: bool,
+    reference: typing.Optional[str] = None,
+) -> None:
     """Check a recipient address with EasyPost; a failure never blocks shipping.
 
     Only a typed address (``typed``, manual mode) is something the volunteer
     can double-check, so only then is the check shown. Addresses from the IBP
-    server (individual and bulk) are checked quietly and a failure is logged.
+    server (individual and bulk) are checked quietly and a failure is logged
+    with ``reference`` (the request or unit), so the address can be found and
+    corrected on the server.
     """
     progress = (
         console.task_message("Verifying address") if typed else contextlib.nullcontext()
@@ -861,9 +872,10 @@ def verify_address(easypost_client, to_addr, *, typed: bool) -> None:
             easypost_client.address.verify(to_addr.id)
     except easypost.errors.InvalidRequestError as exc:
         logger.warning(
-            "could not verify %s address %s: %s",
+            "could not verify %s address %s for %s: %s",
             "typed" if typed else "IBP server",
             to_addr.id,
+            reference or "no reference",
             exc,
         )
         if typed:
